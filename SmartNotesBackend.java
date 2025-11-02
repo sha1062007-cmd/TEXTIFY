@@ -1,5 +1,6 @@
 import java.sql.*;
 import java.util.Scanner;
+import java.io.File;
 
 public class SmartNotesBackend {
 
@@ -42,9 +43,10 @@ public class SmartNotesBackend {
                                 ProcessBuilder pb = new ProcessBuilder(
                                     "java",
                                     "-cp",
-                                    ".;mysql-connector-j-9.5.0.jar",
+                                    ".;mysql-connector-j-9.5.0.jar;pdfbox-app-3.0.5.jar;lib/*",
                                     "SmartNotesApp"
                                 );
+                                pb.directory(new File(System.getProperty("user.dir")));
                                 pb.inheritIO();
                                 pb.start();
                                 return; // Stop backend after launching app

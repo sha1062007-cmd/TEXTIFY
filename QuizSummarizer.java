@@ -1,18 +1,16 @@
-import java.io.*;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.json.JSONObject;
+import org.json.JSONArray;
 
-class Question {
-    String questionText;
-    String answer;
-
-    Question(String questionText, String answer) {
-        this.questionText = questionText;
-        this.answer = answer;
-    }
-}
 
 public class QuizSummarizer {
+
+    private static final String GEMINI_API_KEY = "AIzaSyDM_ZbVAa_yK1lUc9IOk2ihNnQEwkKS4OY";
 
     public static void main(String[] args) {
         Scanner sc = new Scanner(System.in);
@@ -50,6 +48,7 @@ public class QuizSummarizer {
         }
 
         System.out.println("🎯 Your Score: " + score + "/" + quiz.size());
+        sc.close();
     }
 
     // Simple summarizer
@@ -89,6 +88,53 @@ public class QuizSummarizer {
 
     // Generate quiz questions from summary
     public static ArrayList<Question> generateQuiz(String summary) {
+        try {
+            return generateQuizFromGemini(summary);
+        } catch (Exception e) {
+            e.printStackTrace();
+            // Fallback to the old method if the API call fails
+            return generateQuizLegacy(summary);
+        }
+    }
+
+    public static ArrayList<Question> generateQuizFromGemini(String text) throws Exception {
+        ArrayList<Question> quiz = new ArrayList<>();
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=" + GEMINI_API_KEY;
+
+        HttpClient client = HttpClient.newHttpClient();
+        String requestBody = "{\"contents\":[{\"parts\":[{\"text\": \"Create a quiz with 5 questions from the following text. Each question should have a clear question and a single correct answer. Format the output as a JSON array where each object has a 'question' and 'answer' field. Text: " + JSONObject.quote(text) + "\"}]}]}";
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                .build();
+
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+        if (response.statusCode() == 200) {
+            JSONObject jsonResponse = new JSONObject(response.body());
+            JSONArray candidates = jsonResponse.getJSONArray("candidates");
+            String content = candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text");
+            
+            // The response from Gemini might be a JSON string that needs to be parsed again
+            JSONArray quizArray = new JSONArray(content);
+
+            for (int i = 0; i < quizArray.length(); i++) {
+                JSONObject questionObject = quizArray.getJSONObject(i);
+                String questionText = questionObject.getString("question");
+                String answerText = questionObject.getString("answer");
+                quiz.add(new Question(questionText, answerText));
+            }
+        } else {
+            System.out.println("Error from Gemini API: " + response.body());
+        }
+
+        return quiz;
+    }
+
+    // Old method for generating quiz questions
+    public static ArrayList<Question> generateQuizLegacy(String summary) {
         ArrayList<Question> quiz = new ArrayList<>();
         String[] sentences = summary.split("(?<=[.!?])\\s+");
 

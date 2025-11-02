@@ -2,6 +2,12 @@ import java.io.*;
 import java.sql.*;
 import java.util.*;
 import javax.swing.*;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.json.JSONObject;
+import org.json.JSONArray;
 
 class Question {
     String questionText;
@@ -13,6 +19,8 @@ class Question {
 }
 
 public class SmartNotesApp {
+
+    private static final String GEMINI_API_KEY = "AIzaSyCmvWhsZjvFsO1aPH5gCYQwgXZGVQltfZo";
 
     static String currentUser = "guest";
 
@@ -51,7 +59,7 @@ public class SmartNotesApp {
                 if (choice == 1) signup(conn, sc);
                 else if (choice == 2) {
                     if (login(conn, sc)) {
-                        System.out.println(GREEN + "\n🎯 Login successful! Welcome, " + currentUser + "!" + RESET);
+                        System.out.println(GREEN + "\n🎯 Login successful! Welcome, " + currentUser + "!");
                         openMainApp(sc); 
                     }
                 } else if (choice == 3) {
@@ -179,29 +187,63 @@ public class SmartNotesApp {
         // ✅ Descriptive Questions
         generateDescriptiveQuestions(summary, sc);
 
-        System.out.print(YELLOW + "💾 Save summary & score? (yes/no): " + RESET);
+        System.out.print(YELLOW + "Save summary & score? (yes/no): " + RESET);
         if (sc.nextLine().equalsIgnoreCase("yes")) saveSummary(summary, score);
     }
 
     // ===================== SUMMARIZER CORE =====================
     public static String summarize(String text, int numSentences) {
         if (text.isBlank()) return "No text provided.";
-        String[] sentences = text.split("(?<=[.!?])\\s+");
-        ArrayList<String> sList = new ArrayList<>(Arrays.asList(sentences));
-        HashMap<String, Integer> freq = new HashMap<>();
-
-        for (String w : text.toLowerCase().split("\\W+"))
-            if (!w.isBlank()) freq.put(w, freq.getOrDefault(w, 0) + 1);
-
-        sList.sort((a, b) -> scoreSentence(b, freq) - scoreSentence(a, freq));
-        return String.join(" ", sList.subList(0, Math.min(numSentences, sList.size())));
+        try {
+            String prompt = "Summarize the following text in exactly " + numSentences + " sentences: \n\n" + text;
+            return callGeminiApiForSummary(prompt);
+        } catch (Exception e) {
+            System.out.println(RED + "AI summarization failed. Error: " + e.getMessage() + RESET);
+            return "Summarization failed: " + e.getMessage();
+        }
     }
 
-    private static int scoreSentence(String s, Map<String, Integer> freq) {
-        int score = 0;
-        for (String w : s.toLowerCase().split("\\W+"))
-            score += freq.getOrDefault(w, 0);
-        return score;
+    private static String callGeminiApiForSummary(String prompt) throws Exception {
+                                        String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro-latest:generateContent?key=" + GEMINI_API_KEY;
+
+        HttpClient client = HttpClient.newHttpClient();
+
+        JSONObject textPart = new JSONObject();
+        textPart.put("text", prompt);
+
+        JSONArray partsArray = new JSONArray();
+        partsArray.put(textPart);
+
+        JSONObject content = new JSONObject();
+        content.put("parts", partsArray);
+
+        JSONArray contentsArray = new JSONArray();
+        contentsArray.put(content);
+
+        JSONObject requestBodyJson = new JSONObject();
+        requestBodyJson.put("contents", contentsArray);
+
+        String requestBody = requestBodyJson.toString();
+
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                .build();
+
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+        if (response.statusCode() == 200) {
+            JSONObject jsonResponse = new JSONObject(response.body());
+            JSONArray candidates = jsonResponse.getJSONArray("candidates");
+            if (candidates.length() > 0) {
+                return candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text");
+            } else {
+                return "No summary could be generated.";
+            }
+        } else {
+            throw new Exception("API Error: " + response.body());
+        }
     }
 
     // ===================== GUI =====================
